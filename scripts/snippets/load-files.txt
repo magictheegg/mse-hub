@@ -13,6 +13,7 @@ await fetch(rootPath + '/lists/all-cards.json')
 				card_list_arrayified = card_list.cards;
 
 				let all_tags = new Set();
+				let tags_by_category = {};
 				card_list_arrayified.forEach(card => {
 					if (card.card_name) {
 						card.card_name = card.card_name.replace(/[\r\n]+/g, '').trim();
@@ -21,9 +22,18 @@ await fetch(rootPath + '/lists/all-cards.json')
 						card.card_name2 = card.card_name2.replace(/[\r\n]+/g, '').trim();
 					}
 					if (card.notes) {
-						const tagMatches = card.notes.matchAll(/!tag(?:<\w+>)?\s+([^\s\n\b]+)/g);
+						const tagMatches = card.notes.matchAll(/!tag(?:<(\w+)>)?[ \t]+([^\r\n]+)/g);
 						for (const match of tagMatches) {
-							all_tags.add(match[1].toLowerCase());
+							const tagVal = match[2].trim().toLowerCase();
+							if (!tagVal) continue;
+							all_tags.add(tagVal);
+							if (match[1]) {
+								const category = match[1].toLowerCase();
+								if (!tags_by_category[category]) {
+									tags_by_category[category] = new Set();
+								}
+								tags_by_category[category].add(tagVal);
+							}
 						}
 					}
 				});
@@ -31,20 +41,20 @@ await fetch(rootPath + '/lists/all-cards.json')
 				const searchInput = document.getElementById("search");
 				const tagDropdown = document.getElementById("tag-dropdown");
 
-				// Create a mirror element for position calculation
-				const mirror = document.createElement("div");
-				Object.assign(mirror.style, {
-					position: "absolute",
-					visibility: "hidden",
-					whiteSpace: "pre",
-					font: getComputedStyle(searchInput).font,
-					padding: "0", // No padding for pure text measurement
-					border: "none",
-					boxSizing: "content-box"
-				});
-				document.body.appendChild(mirror);
-
 				if (searchInput && tagDropdown) {
+					// Create a mirror element for position calculation
+					const mirror = document.createElement("div");
+					Object.assign(mirror.style, {
+						position: "absolute",
+						visibility: "hidden",
+						whiteSpace: "pre",
+						font: getComputedStyle(searchInput).font,
+						padding: "0", // No padding for pure text measurement
+						border: "none",
+						boxSizing: "content-box"
+					});
+					document.body.appendChild(mirror);
+
 					tagDropdown.style.width = "auto";
 					tagDropdown.style.minWidth = "75px";
 					tagDropdown.style.maxWidth = "300px";
@@ -54,16 +64,21 @@ await fetch(rootPath + '/lists/all-cards.json')
 					const updateDropdown = function() {
 						const value = searchInput.value;
 						const cursorPosition = searchInput.selectionStart;
-						
-						// Find the tag: prefix immediately preceding the cursor
-						const lastTagIndex = value.substring(0, cursorPosition).lastIndexOf("tag:");
-						
-						if (lastTagIndex !== -1) {
-							const queryStart = lastTagIndex + 4;
-							const query = value.substring(queryStart, cursorPosition);
-							
-							if (!query.includes(" ")) {
-								const filteredTags = Array.from(all_tags).filter(tag => tag.toLowerCase().startsWith(query.toLowerCase())).sort();
+						const beforeCursor = value.substring(0, cursorPosition);
+
+						// Match tag: or <category>: prefix immediately preceding the cursor
+						const prefixMatch = beforeCursor.match(/(?:^|[\s(])-?(\w+)[:=!]("[^"]*$|[^\s"()]*$)/);
+
+						if (prefixMatch) {
+							const category = prefixMatch[1].toLowerCase();
+							const rawQuery = prefixMatch[2];
+							const tagPool = category === "tag" ? all_tags : tags_by_category[category];
+
+							if (tagPool && tagPool.size > 0) {
+								const queryStart = cursorPosition - rawQuery.length;
+								const query = rawQuery.startsWith('"') ? rawQuery.substring(1) : rawQuery;
+								const filteredTags = Array.from(tagPool).filter(tag => tag.startsWith(query.toLowerCase())).sort();
+
 								if (filteredTags.length > 0) {
 									tagDropdown.innerHTML = "";
 									filteredTags.forEach(tag => {
@@ -75,18 +90,19 @@ await fetch(rootPath + '/lists/all-cards.json')
 										div.onmouseover = () => div.style.background = "#f0f0f0";
 										div.onmouseout = () => div.style.background = "white";
 										div.onclick = () => {
-											const newValue = value.substring(0, queryStart) + tag + " " + value.substring(cursorPosition);
+											const formattedTag = /[ "\(\)\/“”]/.test(tag) ? '"' + tag + '"' : tag;
+											const newValue = value.substring(0, queryStart) + formattedTag + " " + value.substring(cursorPosition);
 											searchInput.value = newValue;
 											tagDropdown.style.display = "none";
 											searchInput.focus();
-											const newCursorPos = queryStart + tag.length + 1;
+											const newCursorPos = queryStart + formattedTag.length + 1;
 											searchInput.setSelectionRange(newCursorPos, newCursorPos);
 										};
 										tagDropdown.appendChild(div);
 									});
 
 									// Calculate position
-									mirror.textContent = value.substring(0, lastTagIndex + 4);
+									mirror.textContent = value.substring(0, queryStart);
 									const textWidth = mirror.getBoundingClientRect().width;
 									const inputPaddingLeft = parseFloat(getComputedStyle(searchInput).paddingLeft) || 0;
 									

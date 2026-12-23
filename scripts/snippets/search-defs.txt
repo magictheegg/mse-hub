@@ -271,6 +271,10 @@ function tokenizeTerms(searchTerms)
 				return false;
 			}
 
+			function escapeRegExp(str) {
+				return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+			}
+
 			token = token.replaceAll("~", card_name).replaceAll("cardname", card_name).replaceAll('"','').replaceAll('“','').replaceAll('”','');
 
 			const modifierRegex = /[!:<>=][=]*/g;
@@ -737,7 +741,12 @@ function tokenizeTerms(searchTerms)
 				{
 					if (modifier == ":" || modifier == "=" || modifier == "!")
 					{
-						regex = new RegExp("!tag " + check + "\\b");
+						if (check == "")
+						{
+							return /!tag(?:<\w+>)?[ \t]+\S/.test(card_notes);
+						}
+						let escapedCheck = escapeRegExp(check);
+						regex = new RegExp(`!tag(?:<\\w+>)?[ \\t]+${escapedCheck}(?![\\p{L}\\p{N}_])`, "u");
 						return regex.test(card_notes);
 					}
 				}
@@ -774,9 +783,16 @@ function tokenizeTerms(searchTerms)
 					}
 				}
 				if (modifier == ":" || modifier == "=" || modifier == "!") {
-                    let regex = new RegExp(`!tag<${term}> ${check}\\b`);
-                    return regex.test(card_notes);
-                }
+					let escapedTerm = escapeRegExp(term);
+					if (check == "")
+					{
+						let regex = new RegExp(`!tag<${escapedTerm}>[ \\t]+\\S`);
+						return regex.test(card_notes);
+					}
+					let escapedCheck = escapeRegExp(check);
+					let regex = new RegExp(`!tag<${escapedTerm}>[ \\t]+${escapedCheck}(?![\\p{L}\\p{N}_])`, "u");
+					return regex.test(card_notes);
+				}
 			}
 
 			return includesWithPossessive(card_name, token.toLowerCase());
